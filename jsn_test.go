@@ -383,15 +383,6 @@ func TestV2Defaults(t *testing.T) {
 	}
 }
 
-func mustEncode(t *testing.T, v any) []byte {
-	t.Helper()
-	b, err := Encode(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 func TestEncodeErrors(t *testing.T) {
 	value := O{"a": 1, "z": make(chan int)}
 	if _, err := Encode(value); err == nil {
@@ -413,6 +404,61 @@ func TestEncodeErrors(t *testing.T) {
 type errorWriter struct{ err error }
 
 func (w errorWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestMust(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{"nil", nil, "null"},
+		{"string", "hello", `"hello"`},
+		{"array", []int{1, 2, 3}, `[1,2,3]`},
+		{"object", struct {
+			ID int `json:"id"`
+		}{ID: 42}, `{"id":42}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Must(tc.value); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMustPanics(t *testing.T) {
+	want := errors.New("marshal failed")
+
+	for _, tc := range []struct {
+		name  string
+		value any
+		cause error
+	}{
+		{"unsupported_type", make(chan int), nil},
+		{"marshaler_error", mustFailMarshaler{want}, want},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				p := recover()
+				err, ok := p.(error)
+				if !ok || err == nil {
+					t.Fatalf("expected an error panic, got %#v", p)
+				}
+				if tc.cause != nil && !errors.Is(err, tc.cause) {
+					t.Fatalf("panic %v does not wrap %v", err, tc.cause)
+				}
+			}()
+
+			Must(tc.value)
+		})
+	}
+}
+
+type mustFailMarshaler struct{ err error }
+
+func (v mustFailMarshaler) MarshalJSON() ([]byte, error) {
+	return nil, v.err
+}
 
 func TestGenericTypes(t *testing.T) {
 	type document struct {
@@ -460,4 +506,13 @@ func TestRaw(t *testing.T) {
 	if _, err := Encode(Raw(`{"invalid":`)); err == nil {
 		t.Error("accepted malformed raw JSON")
 	}
+}
+
+func mustEncode(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := Encode(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

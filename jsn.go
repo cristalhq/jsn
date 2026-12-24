@@ -77,6 +77,15 @@ func EncodeTo(w io.Writer, v any) error {
 	return json.MarshalWrite(w, v, json.Deterministic(true))
 }
 
+// Must encodes v as JSON and panics on encoding errors.
+func Must(v any) string {
+	b, err := Encode(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
 // DecodeAs is like [Decode] but returns a value of type T.
 func DecodeAs[T any, B ~string | ~[]byte](b B) (T, error) {
 	var v T
